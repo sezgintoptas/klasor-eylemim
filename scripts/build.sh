@@ -22,6 +22,11 @@ iconutil -c icns "$ICONSET_DIR" -o "$RESOURCES_DIR/AppIcon.icns"
 rm -rf "$ICONSET_DIR"
 
 echo "Uygulama derleniyor..."
+SWIFT_FILES=()
+while IFS= read -r file; do
+  SWIFT_FILES+=("$file")
+done < <(find "$ROOT_DIR/Sources" -name "*.swift" -type f | sort)
+
 swiftc \
   -O \
   -target arm64-apple-macosx14.0 \
@@ -30,7 +35,7 @@ swiftc \
   -framework UserNotifications \
   -framework Combine \
   -framework ServiceManagement \
-  "$ROOT_DIR"/Sources/*.swift \
+  "${SWIFT_FILES[@]}" \
   -o "$MACOS_DIR/$EXEC_NAME"
 
 cat > "$CONTENTS/Info.plist" <<EOF
