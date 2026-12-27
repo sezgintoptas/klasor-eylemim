@@ -1,10 +1,22 @@
+import AppKit
+import CryptoKit
 import Foundation
+
+struct UpdateReleaseInfo: Equatable {
+    let version: String
+    let pageURL: URL
+    let notes: String
+    let zipURL: URL?
+    let checksumURL: URL?
+}
 
 enum UpdateStatus: Equatable {
     case idle
     case checking
     case upToDate(current: String)
-    case available(version: String, url: URL, notes: String)
+    case available(UpdateReleaseInfo)
+    case downloading(version: String)
+    case installing(version: String)
     case noReleaseYet
     case failed(message: String)
 }
@@ -13,14 +25,22 @@ enum UpdateStatus: Equatable {
 final class UpdateChecker: ObservableObject {
     @Published var status: UpdateStatus = .idle
 
+    static let expectedBundleID = "com.sezgintoptas.klasoreylemim"
+
     static var currentVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.1"
+    }
+
+    private struct GitHubAsset: Decodable {
+        let name: String
+        let browser_download_url: String
     }
 
     private struct GitHubRelease: Decodable {
         let tag_name: String
         let html_url: String
         let body: String?
+        let assets: [GitHubAsset]?
     }
 
     func check(repoSlug: String) async {
@@ -60,19 +80,144 @@ final class UpdateChecker: ObservableObject {
             let remoteVersion = release.tag_name.trimmingCharacters(in: CharacterSet(charactersIn: "vV "))
             let localVersion = Self.currentVersion
 
-            if Self.isVersion(remoteVersion, newerThan: localVersion),
-               let pageURL = URL(string: release.html_url) {
-                status = .available(
-                    version: remoteVersion,
-                    url: pageURL,
-                    notes: release.body ?? ""
-                )
-            } else {
+            guard Self.isVersion(remoteVersion, newerThan: localVersion),
+                  let pageURL = URL(string: release.html_url) else {
                 status = .upToDate(current: localVersion)
+                return
             }
+
+            let assets = release.assets ?? []
+            let zipAsset = assets.first { $0.name.lowercased().hasSuffix(".zip") }
+            let checksumAsset = zipAsset.flatMap { zip in
+                assets.first { $0.name.lowercased() == "\(zip.name.lowercased()).sha256" }
+            } ?? assets.first { $0.name.lowercased().hasSuffix(".sha256") }
+
+            let info = UpdateReleaseInfo(
+                version: remoteVersion,
+                pageURL: pageURL,
+                notes: release.body ?? "",
+                zipURL: zipAsset.flatMap { URL(string: $0.browser_download_url) },
+                checksumURL: checksumAsset.flatMap { URL(string: $0.browser_download_url) }
+            )
+            status = .available(info)
         } catch {
             status = .failed(message: "Bağlantı hatası: \(error.localizedDescription)")
         }
+    }
+
+    func installUpdate(_ info: UpdateReleaseInfo) async {
+        guard let zipURL = info.zipURL else {
+            NSWorkspace.shared.open(info.pageURL)
+            return
+        }
+
+        let currentAppURL = Bundle.main.bundleURL
+        guard currentAppURL.pathExtension == "app" else {
+            status = .failed(message: "Uygulama paketi dışından güncelleme yapılamaz.")
+            return
+        }
+
+        status = .downloading(version: info.version)
+        let fm = FileManager.default
+        let stagingDir = fm.temporaryDirectory.appendingPathComponent("KlasorEylemimUpdate-\(UUID().uuidString)", isDirectory: true)
+
+        do {
+            try fm.createDirectory(at: stagingDir, withIntermediateDirectories: true)
+            let localZipURL = stagingDir.appendingPathComponent("update.zip")
+
+            let (zipData, zipResponse) = try await URLSession.shared.data(from: zipURL)
+            guard let http = zipResponse as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+                try? fm.removeItem(at: stagingDir)
+                status = .failed(message: "Güncelleme paketi indirilemedi.")
+                return
+            }
+
+            if let checksumURL = info.checksumURL {
+                let (checksumData, csResponse) = try await URLSession.shared.data(from: checksumURL)
+                guard let csHTTP = csResponse as? HTTPURLResponse, (200...299).contains(csHTTP.statusCode),
+                      let expectedHash = Self.parseSHA256(from: String(decoding: checksumData, as: UTF8.self)),
+                      Self.sha256Hex(of: zipData) == expectedHash else {
+                    try? fm.removeItem(at: stagingDir)
+                    status = .failed(message: "Paket bütünlük doğrulaması başarısız oldu.")
+                    return
+                }
+            }
+
+            try zipData.write(to: localZipURL, options: .atomic)
+            status = .installing(version: info.version)
+
+            let extractDir = stagingDir.appendingPathComponent("extracted", isDirectory: true)
+            try fm.createDirectory(at: extractDir, withIntermediateDirectories: true)
+            guard Self.runProcess("/usr/bin/ditto", ["-xk", localZipURL.path, extractDir.path]) else {
+                try? fm.removeItem(at: stagingDir)
+                status = .failed(message: "Güncelleme paketi açılamadı.")
+                return
+            }
+
+            guard let newAppURL = Self.findAppBundle(in: extractDir),
+                  let newBundle = Bundle(url: newAppURL),
+                  newBundle.bundleIdentifier == Self.expectedBundleID else {
+                try? fm.removeItem(at: stagingDir)
+                status = .failed(message: "İndirilen pakette geçerli uygulama bulunamadı.")
+                return
+            }
+
+            let pid = ProcessInfo.processInfo.processIdentifier
+            let scriptURL = stagingDir.appendingPathComponent("apply_update.sh")
+            let backupURL = stagingDir.appendingPathComponent("backup.app")
+            let script = """
+            #!/bin/sh
+            set -e
+            PID="\(pid)"
+            TARGET="\(Self.shellEscape(currentAppURL.path))"
+            SOURCE="\(Self.shellEscape(newAppURL.path))"
+            BACKUP="\(Self.shellEscape(backupURL.path))"
+            STAGING="\(Self.shellEscape(stagingDir.path))"
+
+            while kill -0 "$PID" 2>/dev/null; do
+              sleep 0.2
+            done
+
+            rm -rf "$BACKUP"
+            mv "$TARGET" "$BACKUP"
+            if mv "$SOURCE" "$TARGET"; then
+              xattr -dr com.apple.quarantine "$TARGET" 2>/dev/null || true
+              open "$TARGET"
+              rm -rf "$STAGING"
+            else
+              mv "$BACKUP" "$TARGET"
+              open "$TARGET"
+              exit 1
+            fi
+            """
+            try script.write(to: scriptURL, atomically: true, encoding: .utf8)
+            try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: scriptURL.path)
+
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/bin/sh")
+            process.arguments = [scriptURL.path]
+            try process.run()
+            NSApplication.shared.terminate(nil)
+        } catch {
+            try? fm.removeItem(at: stagingDir)
+            status = .failed(message: "Güncelleme hatası: \(error.localizedDescription)")
+        }
+    }
+
+    static func sha256Hex(of data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    static func parseSHA256(from text: String) -> String? {
+        let token = text
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .split(whereSeparator: { $0.isWhitespace })
+            .first?
+            .lowercased()
+        guard let token, token.count == 64, token.allSatisfy({ $0.isHexDigit }) else {
+            return nil
+        }
+        return token
     }
 
     static func isVersion(_ lhs: String, newerThan rhs: String) -> Bool {
@@ -86,5 +231,30 @@ final class UpdateChecker: ObservableObject {
             if l != r { return l > r }
         }
         return false
+    }
+
+    private static func findAppBundle(in directory: URL) -> URL? {
+        let fm = FileManager.default
+        guard let items = try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) else {
+            return nil
+        }
+        return items.first { $0.pathExtension == "app" }
+    }
+
+    private static func runProcess(_ path: String, _ arguments: [String]) -> Bool {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: path)
+        process.arguments = arguments
+        do {
+            try process.run()
+            process.waitUntilExit()
+            return process.terminationStatus == 0
+        } catch {
+            return false
+        }
+    }
+
+    private static func shellEscape(_ value: String) -> String {
+        value.replacingOccurrences(of: "\"", with: "\\\"")
     }
 }

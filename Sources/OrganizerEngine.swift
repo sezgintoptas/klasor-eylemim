@@ -36,6 +36,9 @@ enum OrganizerEngine {
         var errorCount = 0
         var records: [MoveRecord] = []
 
+        let rootStandardized = folderURL.standardizedFileURL.path
+        let rootPrefix = rootStandardized.hasSuffix("/") ? rootStandardized : rootStandardized + "/"
+
         for itemURL in items {
             let name = itemURL.lastPathComponent
             if shouldSkip(name: name, url: itemURL, fileManager: fm) {
@@ -45,8 +48,12 @@ enum OrganizerEngine {
                 continue
             }
 
-            let targetFolderName = resolveFolderName(for: itemURL, rules: rules)
+            let targetFolderName = sanitizeFolderName(resolveFolderName(for: itemURL, rules: rules))
             let targetDirURL = folderURL.appendingPathComponent(targetFolderName, isDirectory: true)
+            guard targetDirURL.standardizedFileURL.path.hasPrefix(rootPrefix) else {
+                errorCount += 1
+                continue
+            }
 
             do {
                 if !fm.fileExists(atPath: targetDirURL.path) {
@@ -129,11 +136,30 @@ enum OrganizerEngine {
         for rule in rules where rule.isEnabled {
             let normalized = rule.extensions.map { $0.lowercased().trimmingCharacters(in: .whitespacesAndNewlines) }
             if !ext.isEmpty && normalized.contains(ext) {
-                return rule.folderName
+                return sanitizeFolderName(rule.folderName)
             }
         }
 
         return activeFolderName(matching: "Diğer", in: rules) ?? "Diğer"
+    }
+
+    static func sanitizeFolderName(_ raw: String) -> String {
+        var cleaned = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if cleaned.isEmpty || cleaned == "." || cleaned == ".." || cleaned.contains("..") {
+            return "Diğer"
+        }
+        cleaned = cleaned.replacingOccurrences(of: "/", with: "-")
+        cleaned = cleaned.replacingOccurrences(of: "\\", with: "-")
+        cleaned = cleaned.replacingOccurrences(of: ":", with: "-")
+        cleaned = cleaned.components(separatedBy: .controlCharacters).joined()
+        while cleaned.hasPrefix(".") {
+            cleaned.removeFirst()
+        }
+        cleaned = cleaned.trimmingCharacters(in: .whitespacesAndNewlines)
+        if cleaned.isEmpty || cleaned == "." || cleaned == ".." || cleaned.contains("..") {
+            return "Diğer"
+        }
+        return cleaned
     }
 
     private static func activeFolderName(matching name: String, in rules: [FolderRule]) -> String? {

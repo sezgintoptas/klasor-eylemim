@@ -11,6 +11,7 @@ struct SettingsView: View {
     @State private var feedbackMessage: String?
     @State private var newRuleName: String = ""
     @State private var newRuleExtensions: String = ""
+    @State private var launchAtLoginEnabled: Bool = LaunchAtLogin.isEnabled
 
     var body: some View {
         TabView {
@@ -23,7 +24,7 @@ struct SettingsView: View {
             historyTab
                 .tabItem { Label("Geçmiş", systemImage: "clock.arrow.circlepath") }
 
-            updateTab
+            UpdateTabView(store: store, updateChecker: updateChecker)
                 .tabItem { Label("Güncelleme", systemImage: "arrow.triangle.2.circlepath") }
         }
         .padding(16)
@@ -70,6 +71,19 @@ struct SettingsView: View {
                     Text("Kapalıyken yalnızca kiraz simgesine bastığında çalışır. Açıldığında indirmesi biten yeni dosyaları sessizce ayırır.")
                         .font(.caption)
                         .foregroundColor(.secondary)
+
+                    Divider()
+
+                    Toggle("Oturum açılışında başlat", isOn: Binding(
+                        get: { launchAtLoginEnabled },
+                        set: { newValue in
+                            if let error = LaunchAtLogin.setEnabled(newValue) {
+                                feedbackMessage = error
+                            } else {
+                                launchAtLoginEnabled = LaunchAtLogin.isEnabled
+                            }
+                        }
+                    ))
                 }
                 .padding(.vertical, 4)
             }
@@ -134,6 +148,7 @@ struct SettingsView: View {
                         TextField("Klasör", text: $rule.folderName)
                             .frame(width: 110)
                             .textFieldStyle(.roundedBorder)
+                            .disabled(rule.folderName == "Diğer")
                         TextField("Uzantılar (virgülle)", text: Binding(
                             get: { rule.extensions.joined(separator: ", ") },
                             set: { value in
@@ -209,72 +224,9 @@ struct SettingsView: View {
         }
     }
 
-    private var updateTab: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            GroupBox("Sürüm Bilgisi") {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Mevcut sürüm: \(UpdateChecker.currentVersion)")
-                        .font(.headline)
-                    HStack {
-                        Text("GitHub deposu:")
-                            .foregroundColor(.secondary)
-                        TextField("kullanici/depo", text: $store.settings.githubRepo)
-                            .textFieldStyle(.roundedBorder)
-                    }
-                }
-                .padding(.vertical, 4)
-            }
-
-            HStack {
-                Button("Güncellemeleri Kontrol Et") {
-                    Task { await updateChecker.check(repoSlug: store.settings.githubRepo) }
-                }
-                .buttonStyle(.borderedProminent)
-                Spacer()
-            }
-
-            updateStatusView
-            Spacer()
-        }
-    }
-
-    @ViewBuilder
-    private var updateStatusView: some View {
-        switch updateChecker.status {
-        case .idle:
-            EmptyView()
-        case .checking:
-            HStack(spacing: 8) {
-                ProgressView().controlSize(.small)
-                Text("Kontrol ediliyor...")
-            }
-        case .upToDate(let current):
-            Text("Uygulama güncel (\(current)).")
-                .foregroundColor(.secondary)
-        case .noReleaseYet:
-            Text("Depoda henüz yayınlanmış bir sürüm paketi bulunmuyor.")
-                .foregroundColor(.secondary)
-        case .available(let version, let url, _):
-            GroupBox {
-                HStack {
-                    Text("Yeni sürüm hazır: \(version)")
-                    Spacer()
-                    Button("İndirme Sayfasını Aç") {
-                        NSWorkspace.shared.open(url)
-                    }
-                    .buttonStyle(.borderedProminent)
-                }
-                .padding(4)
-            }
-        case .failed(let message):
-            Text(message)
-                .foregroundColor(.red)
-        }
-    }
-
     private func addRule() {
-        let name = newRuleName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty else { return }
+        let name = OrganizerEngine.sanitizeFolderName(newRuleName)
+        guard !newRuleName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         let exts = newRuleExtensions
             .split(separator: ",")
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }

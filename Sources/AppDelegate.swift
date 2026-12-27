@@ -9,6 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var settingsWindow: NSWindow?
     private var folderWatcher: FolderWatcher?
     private var statusItem: NSStatusItem?
+    private var isOrganizing = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let optionPressed = NSEvent.modifierFlags.contains(.option)
@@ -93,11 +94,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func runOrganizeNow() -> String {
+        guard !isOrganizing else { return "Düzenleme zaten sürüyor." }
+        isOrganizing = true
+        defer { isOrganizing = false }
+
+        folderWatcher?.suppressEvents(for: 3.0)
         let result = OrganizerEngine.organize(
             folderURL: store.settings.primaryTargetFolderURL,
             rules: store.settings.rules,
             appendTimestamp: store.settings.appendTimestamp
         )
+        folderWatcher?.suppressEvents(for: 3.0)
         if let batch = result.batch {
             store.recordBatch(batch)
         }
@@ -122,12 +129,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func startBackgroundWatcher() {
         let watcher = FolderWatcher { [weak self] in
             Task { @MainActor in
-                guard let self, self.store.settings.autoOrganizeEnabled else { return }
+                guard let self, self.store.settings.autoOrganizeEnabled, !self.isOrganizing else { return }
+                self.isOrganizing = true
+                defer { self.isOrganizing = false }
+
+                self.folderWatcher?.suppressEvents(for: 3.0)
                 let result = OrganizerEngine.organize(
                     folderURL: self.store.settings.primaryTargetFolderURL,
                     rules: self.store.settings.rules,
                     appendTimestamp: self.store.settings.appendTimestamp
                 )
+                self.folderWatcher?.suppressEvents(for: 3.0)
                 if let batch = result.batch {
                     self.store.recordBatch(batch)
                     self.sendNotification(body: result.summaryMessage)
@@ -174,12 +186,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func sendNotification(body: String) {
+        let folderName = store.settings.primaryTargetFolderURL.lastPathComponent
         let center = UNUserNotificationCenter.current()
         center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
             guard granted else { return }
             let content = UNMutableNotificationContent()
             content.title = "Klasör Eylemim"
-            content.subtitle = "İndirilenler düzenlendi"
+            content.subtitle = "\(folderName) düzenlendi"
             content.body = body
             content.sound = .default
             let request = UNNotificationRequest(

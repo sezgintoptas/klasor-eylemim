@@ -4,6 +4,7 @@ final class FolderWatcher {
     private var fileDescriptor: CInt = -1
     private var source: DispatchSourceFileSystemObject?
     private var debounceWorkItem: DispatchWorkItem?
+    private var suppressUntil: Date = .distantPast
     private let queue = DispatchQueue(label: "com.sezgintoptas.klasoreylemim.watcher", qos: .utility)
     private let onChange: () -> Void
 
@@ -50,10 +51,23 @@ final class FolderWatcher {
         }
     }
 
+    func suppressEvents(for seconds: TimeInterval) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            self.debounceWorkItem?.cancel()
+            self.debounceWorkItem = nil
+            self.suppressUntil = Date().addingTimeInterval(seconds)
+        }
+    }
+
     private func scheduleCallback() {
+        if Date() < suppressUntil {
+            return
+        }
         debounceWorkItem?.cancel()
         let workItem = DispatchWorkItem { [weak self] in
-            self?.onChange()
+            guard let self, Date() >= self.suppressUntil else { return }
+            self.onChange()
         }
         debounceWorkItem = workItem
         queue.asyncAfter(deadline: .now() + 2.0, execute: workItem)

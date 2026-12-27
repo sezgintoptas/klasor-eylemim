@@ -59,8 +59,28 @@ struct TestRunner {
         assert(undoResult.restored == 5, "Expected 5 restored, got \(undoResult.restored)")
         assert(fm.fileExists(atPath: tempDir.appendingPathComponent("rapor.pdf").path))
 
+        // Verify folder name sanitization
+        assert(OrganizerEngine.sanitizeFolderName("../kacis") == "Diğer")
+        assert(OrganizerEngine.sanitizeFolderName("  .gizli ") == "gizli")
+        assert(OrganizerEngine.sanitizeFolderName("A/B") == "A-B")
+        assert(OrganizerEngine.sanitizeFolderName("   ") == "Diğer")
+
+        let unsafeRule = [FolderRule(folderName: "../disari", extensions: ["foo"])]
+        let unsafeTarget = OrganizerEngine.resolveFolderName(
+            for: tempDir.appendingPathComponent("ornek.foo"),
+            rules: unsafeRule
+        )
+        assert(unsafeTarget == "Diğer", "Unsafe rule folder name must fall back to Diğer")
+
+        // Verify SHA-256 parsing and hashing
+        let sampleHash = UpdateChecker.sha256Hex(of: Data("merhaba".utf8))
+        assert(sampleHash.count == 64)
+        assert(UpdateChecker.parseSHA256(from: "\(sampleHash)  app.zip\n") == sampleHash)
+        assert(UpdateChecker.parseSHA256(from: "bozuk-veri") == nil)
+
         // Verify version comparison
         assert(UpdateChecker.isVersion("1.1.0", newerThan: "1.0.0"))
+        assert(UpdateChecker.isVersion("1.0.1", newerThan: "1.0.0"))
         assert(!UpdateChecker.isVersion("1.0.0", newerThan: "1.0.0"))
         assert(!UpdateChecker.isVersion("0.9.9", newerThan: "1.0.0"))
 
