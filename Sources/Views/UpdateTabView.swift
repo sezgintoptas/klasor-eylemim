@@ -8,15 +8,10 @@ struct UpdateTabView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             GroupBox("Sürüm Bilgisi") {
-                VStack(alignment: .leading, spacing: 8) {
+                HStack {
                     Text("Mevcut sürüm: \(UpdateChecker.currentVersion)")
                         .font(.headline)
-                    HStack {
-                        Text("GitHub deposu:")
-                            .foregroundColor(.secondary)
-                        TextField("kullanici/depo", text: $store.settings.githubRepo)
-                            .textFieldStyle(.roundedBorder)
-                    }
+                    Spacer()
                 }
                 .padding(.vertical, 4)
             }
