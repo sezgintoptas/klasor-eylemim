@@ -15,21 +15,27 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Build app bundle
+      - name: Build app bundle and installer DMG
         env:
           VERSION: ${{ github.ref_name }}
         run: |
-          VERSION="${VERSION#v}" ./scripts/build.sh
-          ZIP_NAME="KlasorEylemim-${VERSION#v}-arm64.zip"
+          VER="${VERSION#v}"
+          VERSION="${VER}" ./scripts/build.sh
+          VERSION="${VER}" ./scripts/make_installer.sh
+          ZIP_NAME="KlasorEylemim-${VER}-arm64.zip"
+          DMG_NAME="KlasorEylemim-${VER}-arm64.dmg"
           ditto -c -k --keepParent "build/Klasör Eylemim.app" "build/${ZIP_NAME}"
           (cd build && shasum -a 256 "${ZIP_NAME}" > "${ZIP_NAME}.sha256")
           echo "ZIP_NAME=${ZIP_NAME}" >> "$GITHUB_ENV"
+          echo "DMG_NAME=${DMG_NAME}" >> "$GITHUB_ENV"
 
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "${GITHUB_REF_NAME}" \
+            "build/${DMG_NAME}" \
+            "build/${DMG_NAME}.sha256" \
             "build/${ZIP_NAME}" \
             "build/${ZIP_NAME}.sha256" \
             --title "Klasör Eylemim ${GITHUB_REF_NAME}" \
