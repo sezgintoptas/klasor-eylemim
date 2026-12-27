@@ -28,7 +28,23 @@ struct FruitIconOption: Identifiable, Equatable {
 }
 
 enum AppIconManager {
+    private static let iconSizes = [32, 64, 128, 256, 512]
+
     static func renderTransparentIcon(symbol: String, pixelSize: Int = 512) -> NSImage? {
+        let image = NSImage(size: NSSize(width: pixelSize, height: pixelSize))
+        let targetSizes = pixelSize >= 512 ? iconSizes : [pixelSize]
+        var addedAny = false
+
+        for size in targetSizes {
+            if let rep = renderBitmap(symbol: symbol, pixelSize: size) {
+                image.addRepresentation(rep)
+                addedAny = true
+            }
+        }
+        return addedAny ? image : nil
+    }
+
+    private static func renderBitmap(symbol: String, pixelSize: Int) -> NSBitmapImageRep? {
         guard let rep = NSBitmapImageRep(
             bitmapDataPlanes: nil,
             pixelsWide: pixelSize,
@@ -51,9 +67,15 @@ enum AppIconManager {
         NSColor.clear.set()
         rect.fill()
 
-        let fontSize = CGFloat(pixelSize) * 0.80
+        let shadow = NSShadow()
+        shadow.shadowColor = NSColor.black.withAlphaComponent(0.18)
+        shadow.shadowBlurRadius = CGFloat(pixelSize) * 0.04
+        shadow.shadowOffset = NSSize(width: 0, height: -CGFloat(pixelSize) * 0.015)
+
+        let fontSize = CGFloat(pixelSize) * 0.78
         let attrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: fontSize)
+            .font: NSFont.systemFont(ofSize: fontSize),
+            .shadow: shadow
         ]
         let str = NSAttributedString(string: symbol, attributes: attrs)
         let strSize = str.size()
@@ -63,10 +85,7 @@ enum AppIconManager {
         )
         str.draw(at: origin)
         NSGraphicsContext.restoreGraphicsState()
-
-        let image = NSImage(size: NSSize(width: pixelSize, height: pixelSize))
-        image.addRepresentation(rep)
-        return image
+        return rep
     }
 
     @MainActor
@@ -76,6 +95,7 @@ enum AppIconManager {
             return false
         }
         NSApplication.shared.applicationIconImage = image
+        NSApplication.shared.dockTile.display()
 
         let bundleURL = Bundle.main.bundleURL
         guard bundleURL.pathExtension == "app" else {
