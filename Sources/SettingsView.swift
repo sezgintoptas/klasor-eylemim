@@ -7,6 +7,7 @@ struct SettingsView: View {
     let onOrganizeNow: () -> String
     let onUndoLast: () -> String
     let onAutoModeChanged: (Bool) -> Void
+    let onIconChanged: (String) -> Void
 
     @State private var feedbackMessage: String?
     @State private var newRuleName: String = ""
@@ -20,6 +21,9 @@ struct SettingsView: View {
 
             rulesTab
                 .tabItem { Label("Kurallar", systemImage: "folder.badge.gearshape") }
+
+            IconTabView(store: store, onIconChanged: onIconChanged)
+                .tabItem { Label("Simge", systemImage: "face.smiling") }
 
             historyTab
                 .tabItem { Label("Geçmiş", systemImage: "clock.arrow.circlepath") }

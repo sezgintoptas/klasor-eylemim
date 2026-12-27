@@ -75,6 +75,37 @@ struct AppSettings: Codable, Equatable {
     var targetFolderPaths: [String]
     var hasCompletedOnboarding: Bool
     var githubRepo: String
+    var selectedIcon: String
+
+    init(
+        rules: [FolderRule],
+        appendTimestamp: Bool,
+        autoOrganizeEnabled: Bool,
+        targetFolderPaths: [String],
+        hasCompletedOnboarding: Bool,
+        githubRepo: String,
+        selectedIcon: String = "🍒"
+    ) {
+        self.rules = rules
+        self.appendTimestamp = appendTimestamp
+        self.autoOrganizeEnabled = autoOrganizeEnabled
+        self.targetFolderPaths = targetFolderPaths
+        self.hasCompletedOnboarding = hasCompletedOnboarding
+        self.githubRepo = githubRepo
+        self.selectedIcon = selectedIcon
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let defaults = Self.default()
+        rules = try container.decodeIfPresent([FolderRule].self, forKey: .rules) ?? defaults.rules
+        appendTimestamp = try container.decodeIfPresent(Bool.self, forKey: .appendTimestamp) ?? defaults.appendTimestamp
+        autoOrganizeEnabled = try container.decodeIfPresent(Bool.self, forKey: .autoOrganizeEnabled) ?? defaults.autoOrganizeEnabled
+        targetFolderPaths = try container.decodeIfPresent([String].self, forKey: .targetFolderPaths) ?? defaults.targetFolderPaths
+        hasCompletedOnboarding = try container.decodeIfPresent(Bool.self, forKey: .hasCompletedOnboarding) ?? defaults.hasCompletedOnboarding
+        githubRepo = try container.decodeIfPresent(String.self, forKey: .githubRepo) ?? defaults.githubRepo
+        selectedIcon = try container.decodeIfPresent(String.self, forKey: .selectedIcon) ?? "🍒"
+    }
 
     static func `default`() -> AppSettings {
         let downloads = FileManager.default
@@ -86,7 +117,8 @@ struct AppSettings: Codable, Equatable {
             autoOrganizeEnabled: false,
             targetFolderPaths: [downloads],
             hasCompletedOnboarding: false,
-            githubRepo: "sezgintoptas/klasor-eylemim"
+            githubRepo: "sezgintoptas/klasor-eylemim",
+            selectedIcon: "🍒"
         )
     }
 

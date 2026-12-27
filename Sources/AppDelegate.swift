@@ -48,6 +48,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func openSettingsWindow() {
         NSApplication.shared.setActivationPolicy(.regular)
+        if let image = AppIconManager.renderTransparentIcon(symbol: store.settings.selectedIcon, pixelSize: 512) {
+            NSApplication.shared.applicationIconImage = image
+        }
         if let existing = settingsWindow {
             existing.makeKeyAndOrderFront(nil)
             NSApplication.shared.activate(ignoringOtherApps: true)
@@ -74,6 +77,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 } else {
                     self.stopBackgroundWatcher()
                 }
+            },
+            onIconChanged: { [weak self] symbol in
+                self?.statusItem?.button?.title = symbol
             }
         )
 
@@ -163,7 +169,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func ensureStatusItem() {
         guard statusItem == nil else { return }
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        item.button?.title = "🍒"
+        item.button?.title = store.settings.selectedIcon
         let menu = NSMenu()
         menu.addItem(withTitle: "Şimdi Düzenle", action: #selector(menuOrganize), keyEquivalent: "")
         menu.addItem(withTitle: "Ayarlar…", action: #selector(menuOpenSettings), keyEquivalent: ",")

@@ -81,8 +81,28 @@ struct TestRunner {
         // Verify version comparison
         assert(UpdateChecker.isVersion("1.1.0", newerThan: "1.0.0"))
         assert(UpdateChecker.isVersion("1.0.1", newerThan: "1.0.0"))
+        assert(UpdateChecker.isVersion("1.0.1.1", newerThan: "1.0.1"))
+        assert(!UpdateChecker.isVersion("1.0.1", newerThan: "1.0.1.1"))
         assert(!UpdateChecker.isVersion("1.0.0", newerThan: "1.0.0"))
         assert(!UpdateChecker.isVersion("0.9.9", newerThan: "1.0.0"))
+
+        // Verify backward-compatible settings decoding without selectedIcon
+        let legacyJSON = """
+        {
+          "rules": [],
+          "appendTimestamp": true,
+          "autoOrganizeEnabled": false,
+          "targetFolderPaths": ["/tmp"],
+          "hasCompletedOnboarding": true,
+          "githubRepo": "sezgintoptas/klasor-eylemim"
+        }
+        """
+        let decodedSettings = try JSONDecoder().decode(AppSettings.self, from: Data(legacyJSON.utf8))
+        assert(decodedSettings.selectedIcon == "🍒", "Legacy settings should default to cherry icon")
+
+        // Verify fruit icon catalog size and uniqueness
+        let symbols = FruitIconOption.catalog.map(\.symbol)
+        assert(symbols.count == 18 && Set(symbols).count == 18, "Expected 18 unique fruit icons")
 
         print("ALL_TESTS_PASSED")
     }
