@@ -1,11 +1,11 @@
 import AppKit
 import SwiftUI
-@preconcurrency import UserNotifications
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let store = SettingsStore()
     private let updateChecker = UpdateChecker()
+    private let notificationPanel = NotificationPanelController()
     private var settingsWindow: NSWindow?
     private var folderWatcher: FolderWatcher?
     private var statusItem: NSStatusItem?
@@ -24,12 +24,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
 
         let summary = runOrganizeNow()
-        sendNotification(body: summary)
 
         if store.settings.autoOrganizeEnabled {
             startBackgroundWatcher()
+            sendNotification(body: summary)
         } else {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+            sendNotification(body: summary) {
                 NSApplication.shared.terminate(nil)
             }
         }
@@ -192,22 +192,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         NSApplication.shared.terminate(nil)
     }
 
-    private func sendNotification(body: String) {
-        let folderName = store.settings.primaryTargetFolderURL.lastPathComponent
-        let center = UNUserNotificationCenter.current()
-        center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
-            guard granted else { return }
-            let content = UNMutableNotificationContent()
-            content.title = "Klasör Eylemim"
-            content.subtitle = "\(folderName) düzenlendi"
-            content.body = body
-            content.sound = .default
-            let request = UNNotificationRequest(
-                identifier: UUID().uuidString,
-                content: content,
-                trigger: nil
-            )
-            UNUserNotificationCenter.current().add(request)
-        }
+    private func sendNotification(body: String, onDismiss: (() -> Void)? = nil) {
+        let folderURL = store.settings.primaryTargetFolderURL
+        let folderName = folderURL.lastPathComponent
+        notificationPanel.show(
+            icon: store.settings.selectedIcon,
+            title: "Klasör Eylemim",
+            subtitle: "\(folderName) düzenlendi",
+            body: body,
+            folderURL: folderURL,
+            onDismiss: onDismiss
+        )
     }
 }
