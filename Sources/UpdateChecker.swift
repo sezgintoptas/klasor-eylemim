@@ -28,7 +28,7 @@ final class UpdateChecker: ObservableObject {
     static let expectedBundleID = "com.sezgintoptas.klasoreylemim"
 
     static var currentVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.1.1"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.1.2"
     }
 
     private struct GitHubAsset: Decodable {
@@ -165,9 +165,34 @@ final class UpdateChecker: ObservableObject {
             let pid = ProcessInfo.processInfo.processIdentifier
             let scriptURL = stagingDir.appendingPathComponent("apply_update.sh")
             let backupURL = stagingDir.appendingPathComponent("backup.app")
+            let needsAdmin = !fm.isWritableFile(atPath: currentAppURL.path)
+
+            if needsAdmin {
+                let adminCmd = """
+                rm -rf '\(Self.singleQuoteEscape(backupURL.path))' && \
+                mv '\(Self.singleQuoteEscape(currentAppURL.path))' '\(Self.singleQuoteEscape(backupURL.path))' && \
+                if mv '\(Self.singleQuoteEscape(newAppURL.path))' '\(Self.singleQuoteEscape(currentAppURL.path))'; then \
+                  xattr -dr com.apple.quarantine '\(Self.singleQuoteEscape(currentAppURL.path))' 2>/dev/null || true; \
+                  rm -rf '\(Self.singleQuoteEscape(stagingDir.path))'; \
+                else \
+                  mv '\(Self.singleQuoteEscape(backupURL.path))' '\(Self.singleQuoteEscape(currentAppURL.path))'; \
+                  exit 1; \
+                fi
+                """
+                let appleScript = "do shell script \"\(Self.appleScriptEscape(adminCmd))\" with administrator privileges"
+                let ok = Self.runProcess("/usr/bin/osascript", ["-e", appleScript])
+                guard ok else {
+                    try? fm.removeItem(at: stagingDir)
+                    status = .failed(message: "Yönetici izni verilmediği için güncelleme iptal edildi.")
+                    return
+                }
+                _ = Self.runProcess("/usr/bin/open", ["-n", currentAppURL.path, "--args", "--open-settings"])
+                NSApplication.shared.terminate(nil)
+                return
+            }
+
             let script = """
             #!/bin/sh
-            set -e
             PID="\(pid)"
             TARGET="\(Self.shellEscape(currentAppURL.path))"
             SOURCE="\(Self.shellEscape(newAppURL.path))"
@@ -179,23 +204,20 @@ final class UpdateChecker: ObservableObject {
             done
 
             rm -rf "$BACKUP"
-            mv "$TARGET" "$BACKUP"
-            if mv "$SOURCE" "$TARGET"; then
+            if mv "$TARGET" "$BACKUP" && mv "$SOURCE" "$TARGET"; then
               xattr -dr com.apple.quarantine "$TARGET" 2>/dev/null || true
-              open "$TARGET"
               rm -rf "$STAGING"
-            else
+            elif [ -d "$BACKUP" ] && [ ! -d "$TARGET" ]; then
               mv "$BACKUP" "$TARGET"
-              open "$TARGET"
-              exit 1
             fi
+            /usr/bin/open -n "$TARGET" --args --open-settings
             """
             try script.write(to: scriptURL, atomically: true, encoding: .utf8)
             try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: scriptURL.path)
 
             let process = Process()
             process.executableURL = URL(fileURLWithPath: "/bin/sh")
-            process.arguments = [scriptURL.path]
+            process.arguments = ["-c", "/usr/bin/nohup \"\(Self.shellEscape(scriptURL.path))\" >/dev/null 2>&1 &"]
             try process.run()
             NSApplication.shared.terminate(nil)
         } catch {
@@ -256,5 +278,15 @@ final class UpdateChecker: ObservableObject {
 
     private static func shellEscape(_ value: String) -> String {
         value.replacingOccurrences(of: "\"", with: "\\\"")
+    }
+
+    private static func singleQuoteEscape(_ value: String) -> String {
+        value.replacingOccurrences(of: "'", with: "'\\''")
+    }
+
+    private static func appleScriptEscape(_ value: String) -> String {
+        value
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
     }
 }

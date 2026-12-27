@@ -13,8 +13,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let optionPressed = NSEvent.modifierFlags.contains(.option)
+        let forceOpenSettings = CommandLine.arguments.contains("--open-settings")
 
-        if !store.settings.hasCompletedOnboarding || optionPressed {
+        if !store.settings.hasCompletedOnboarding || optionPressed || forceOpenSettings {
             if store.settings.autoOrganizeEnabled {
                 startBackgroundWatcher()
             }

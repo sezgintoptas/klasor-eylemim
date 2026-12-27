@@ -4,7 +4,7 @@ set -euo pipefail
 APP_NAME="Klasör Eylemim"
 ASCII_APP_NAME="KlasorEylemim.app"
 BUNDLE_ID="com.sezgintoptas.klasoreylemim"
-VERSION="${VERSION:-1.0.1.1}"
+VERSION="${VERSION:-1.0.1.2}"
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 BUILD_DIR="$ROOT_DIR/build"
 APP_BUNDLE="$BUILD_DIR/${APP_NAME}.app"
@@ -40,6 +40,10 @@ DEST="/Applications/Klasör Eylemim.app"
 if [ -d "$SRC" ]; then
   rm -rf "$DEST"
   ditto "$SRC" "$DEST"
+  CONSOLE_USER=$(stat -f "%Su" /dev/console 2>/dev/null || echo "")
+  if [ -n "$CONSOLE_USER" ] && [ "$CONSOLE_USER" != "root" ]; then
+    chown -R "$CONSOLE_USER:admin" "$DEST" 2>/dev/null || true
+  fi
   chmod -R a+rX "$DEST"
   xattr -dr com.apple.quarantine "$DEST" 2>/dev/null || true
   rm -rf "$STAGE_DIR"
