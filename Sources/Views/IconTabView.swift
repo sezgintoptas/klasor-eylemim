@@ -45,19 +45,10 @@ struct IconTabView: View {
                 .padding(.vertical, 4)
             }
 
-            HStack {
-                if let message = statusMessage {
-                    Text(message)
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                }
-                Spacer()
-                Button("Kiraza Dön") {
-                    if let cherry = FruitIconOption.catalog.first {
-                        selectIcon(cherry)
-                    }
-                }
-                .disabled(store.settings.selectedIcon == "🍒")
+            if let message = statusMessage {
+                Text(message)
+                    .font(.caption)
+                    .foregroundColor(.secondary)
             }
         }
     }
