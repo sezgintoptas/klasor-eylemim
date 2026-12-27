@@ -1,6 +1,16 @@
 import SwiftUI
 import AppKit
 
+private enum SettingsTab: String, CaseIterable, Identifiable {
+    case general = "Genel"
+    case rules = "Kurallar"
+    case icon = "Simge"
+    case history = "Geçmiş"
+    case update = "Güncelleme"
+
+    var id: String { rawValue }
+}
+
 struct SettingsView: View {
     @ObservedObject var store: SettingsStore
     @ObservedObject var updateChecker: UpdateChecker
@@ -9,30 +19,40 @@ struct SettingsView: View {
     let onAutoModeChanged: (Bool) -> Void
     let onIconChanged: (String) -> Void
 
+    @State private var selectedTab: SettingsTab = .general
     @State private var feedbackMessage: String?
     @State private var newRuleName: String = ""
     @State private var newRuleExtensions: String = ""
     @State private var launchAtLoginEnabled: Bool = LaunchAtLogin.isEnabled
 
     var body: some View {
-        TabView {
-            generalTab
-                .tabItem { Label("Genel", systemImage: "slider.horizontal.3") }
+        VStack(spacing: 16) {
+            Picker("", selection: $selectedTab) {
+                ForEach(SettingsTab.allCases) { tab in
+                    Text(tab.rawValue).tag(tab)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
 
-            rulesTab
-                .tabItem { Label("Kurallar", systemImage: "folder.badge.gearshape") }
-
-            IconTabView(store: store, onIconChanged: onIconChanged)
-                .tabItem { Label("Simge", systemImage: "face.smiling") }
-
-            historyTab
-                .tabItem { Label("Geçmiş", systemImage: "clock.arrow.circlepath") }
-
-            UpdateTabView(store: store, updateChecker: updateChecker)
-                .tabItem { Label("Güncelleme", systemImage: "arrow.triangle.2.circlepath") }
+            Group {
+                switch selectedTab {
+                case .general:
+                    generalTab
+                case .rules:
+                    rulesTab
+                case .icon:
+                    IconTabView(store: store, onIconChanged: onIconChanged)
+                case .history:
+                    historyTab
+                case .update:
+                    UpdateTabView(store: store, updateChecker: updateChecker)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
-        .padding(16)
-        .frame(width: 560, height: 470)
+        .padding(18)
+        .frame(width: 620, height: 490)
     }
 
     private var generalTab: some View {
